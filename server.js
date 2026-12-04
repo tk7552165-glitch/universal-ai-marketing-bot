@@ -51,7 +51,7 @@ app.post("/api/analyze", async (req, res) => {
       });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = GROQ_API_KEY;
 
     if (!apiKey) {
       return res.status(503).json({
