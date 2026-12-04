@@ -166,3 +166,55 @@ Chỉ đưa ra phân tích và chiến lược có căn cứ từ dữ liệu đ
 app.listen(PORT, "0.0.0.0", () => {
   console.log("Universal AI Marketing Bot running on " + PORT);
 });
+
+app.get("/test", (req, res) => {
+  res.send(`
+    <html>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <body style="font-family:Arial;padding:20px;background:#101827;color:white">
+      <h2>UNIVERSAL AI MARKETING BOT</h2>
+      <h3>AI PRODUCT ANALYZER</h3>
+
+      <input id="product" placeholder="Nhập tên sản phẩm"
+        style="width:95%;padding:12px">
+
+      <br><br>
+
+      <button onclick="analyze()"
+        style="padding:14px;background:#16a085;color:white">
+        PHÂN TÍCH SẢN PHẨM
+      </button>
+
+      <pre id="result" style="white-space:pre-wrap"></pre>
+
+      <script>
+      async function analyze() {
+        const product = document.getElementById("product").value;
+        const result = document.getElementById("result");
+
+        if (!product.trim()) {
+          result.textContent = "Vui lòng nhập sản phẩm";
+          return;
+        }
+
+        result.textContent = "AI đang phân tích...";
+
+        try {
+          const r = await fetch("/api/analyze", {
+            method: "POST",
+            headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({product})
+          });
+
+          const data = await r.json();
+          result.textContent = JSON.stringify(data, null, 2);
+
+        } catch(e) {
+          result.textContent = "Lỗi kết nối: " + e.message;
+        }
+      }
+      </script>
+    </body>
+    </html>
+  `);
+});
