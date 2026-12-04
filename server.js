@@ -18,7 +18,7 @@ app.get("/", (req, res) => {
       <h1>UNIVERSAL AI MARKETING BOT</h1>
       <p>AI Marketing Engine</p>
       <p>Server: ONLINE</p>
-      <p>AI: ${process.env.OPENAI_API_KEY ? "CONFIGURED" : "NOT CONFIGURED"}</p>
+      <p>AI: ${GROQ_API_KEY ? "CONFIGURED" : "NOT CONFIGURED"}</p>
       <p><a style="color:#55d6be" href="/health">System Health</a></p>
     </body>
     </html>
