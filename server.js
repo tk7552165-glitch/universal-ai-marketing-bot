@@ -83,9 +83,88 @@ app.get("/test", (req, res) => {
 });
 
 // PHÂN TÍCH SẢN PHẨM BẰNG GROQ AI
+
+app.get("/dashboard", (req, res) => {
+  res.send(`
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Universal AI Marketing</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:white;font-family:Arial}
+header{padding:22px;background:#172338}
+header h2{margin:0;color:#42d6b0}
+header p{color:#aab8ca;font-size:13px}
+main{padding:18px;max-width:850px;margin:auto}
+.card{background:#1b2940;padding:18px;border-radius:14px;margin-bottom:16px}
+input,textarea{width:100%;padding:14px;border-radius:8px;border:0;margin:12px 0;font-size:15px}
+button{background:#16a085;color:white;border:0;padding:14px;border-radius:9px;font-weight:bold;width:100%;cursor:pointer}
+.result{white-space:pre-wrap;overflow-wrap:anywhere;color:#b9f5df}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.item{background:#243650;padding:15px;border-radius:10px}
+</style>
+</head>
+<body>
+<header>
+<h2>UNIVERSAL AI</h2>
+<p>MARKETING AUTOMATION DASHBOARD</p>
+</header>
+<main>
+<div class="card">
+<h3>Xin chào! 👋</h3>
+<p>Trung tâm điều khiển AI Marketing của bạn.</p>
+<div class="grid">
+<div class="item">🧠<br><b>AI Analyzer</b></div>
+<div class="item">👥<br><b>Khách hàng</b></div>
+<div class="item">✍️<br><b>AI Content</b></div>
+<div class="item">📅<br><b>Chiến dịch</b></div>
+</div>
+</div>
+
+<div class="card">
+<h3>🧠 PHÂN TÍCH SẢN PHẨM</h3>
+<input id="product" placeholder="Nhập tên sản phẩm...">
+<button onclick="analyze()">PHÂN TÍCH BẰNG AI</button>
+</div>
+
+<div class="card">
+<h3>📊 KẾT QUẢ PHÂN TÍCH</h3>
+<pre id="result" class="result">Kết quả sẽ xuất hiện tại đây...</pre>
+</div>
+</main>
+
+<script>
+async function analyze(){
+ const product=document.getElementById("product").value;
+ const result=document.getElementById("result");
+ if(!product.trim()){
+   result.textContent="Vui lòng nhập sản phẩm";
+   return;
+ }
+ result.textContent="AI đang phân tích...";
+ try{
+   const response=await fetch("/api/analyze",{
+     method:"POST",
+     headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({product})
+   });
+   const data=await response.json();
+   result.textContent=JSON.stringify(data,null,2);
+ }catch(error){
+   result.textContent="Lỗi kết nối: "+error.message;
+ }
+}
+</script>
+</body>
+</html>
+  `);
+});
 app.post("/api/analyze", async (req, res) => {
   try {
-    const apiKey = process.env.GROQ_API_KEY;
+  const apiKey = process.env.GROQ_API_KEY;
 
     if (!apiKey) {
       return res.status(503).json({
