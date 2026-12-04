@@ -162,6 +162,86 @@ async function analyze(){
 </html>
   `);
 });
+
+app.post("/api/content", async (req, res) => {
+  try {
+    const apiKey = process.env.GROQ_API_KEY;
+    if (!apiKey) {
+      return res.status(503).json({
+        success: false,
+        error: "Missing GROQ_API_KEY"
+      });
+    }
+
+    const { product, platform, tone } = req.body || {};
+
+    if (!product || typeof product !== "string") {
+      return res.status(400).json({
+        success: false,
+        error: "Please enter a product"
+      });
+    }
+
+    const prompt = `
+Bạn là chuyên gia sáng tạo nội dung marketing.
+Hãy tạo nội dung quảng cáo cho sản phẩm: ${product}
+Nền tảng: ${platform || "Facebook và TikTok"}
+Phong cách: ${tone || "Thu hút, tự nhiên"}
+
+Trả lời bằng tiếng Việt, gồm:
+1. Tiêu đề thu hút.
+2. Nội dung quảng cáo.
+3. Lời kêu gọi hành động.
+4. Hashtag phù hợp.
+5. Kịch bản video ngắn nếu là TikTok.
+Không bịa đặt công dụng hoặc cam kết của sản phẩm.
+`;
+
+    const response = await fetch(
+      "https://api.groq.com/openai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: "openai/gpt-oss-120b",
+          messages: [
+            {
+              role: "user",
+              content: prompt
+            }
+          ],
+          max_tokens: 2000
+        })
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      console.error("Groq content error:", data);
+      return res.status(response.status).json({
+        success: false,
+        error: data.error?.message || "Content generation failed"
+      });
+    }
+
+    res.json({
+      success: true,
+      platform: platform || "Facebook và TikTok",
+      content: data.choices?.[0]?.message?.content || ""
+    });
+
+  } catch (error) {
+    console.error("Content error:", error);
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
 app.post("/api/analyze", async (req, res) => {
   try {
   const apiKey = process.env.GROQ_API_KEY;
