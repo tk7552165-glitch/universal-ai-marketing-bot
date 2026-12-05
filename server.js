@@ -134,7 +134,22 @@ button{background:#16a085;color:white;border:0;padding:14px;border-radius:9px;fo
 <h3>📊 KẾT QUẢ PHÂN TÍCH</h3>
 <pre id="result" class="result">Kết quả sẽ xuất hiện tại đây...</pre>
 </div>
-</main>
+</main><div class="card">
+<h3>✍️ AI CONTENT GENERATOR</h3>
+<input id="contentProduct" placeholder="Nhập tên sản phẩm...">
+<select id="contentPlatform">
+<option>Facebook</option>
+<option>TikTok</option>
+<option>Facebook và TikTok</option>
+</select>
+<select id="contentTone">
+<option>Thu hút, tự nhiên</option>
+<option>Chuyên nghiệp</option>
+<option>Hài hước</option>
+</select>
+<button onclick="generateContent()">TẠO NỘI DUNG AI</button>
+<pre id="contentResult" class="result">Nội dung sẽ xuất hiện ở đây...</pre>
+</div>
 
 <script>
 async function analyze(){
