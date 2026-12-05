@@ -167,7 +167,14 @@ h3 {
 </header>
 
 <main>
-
+<div class="card">
+  <h3>🤖 UNIVERSAL AI AGENT CHAT</h3>
+  <div id="chatMessages" class="result" style="min-height:180px;max-height:360px;overflow-y:auto;background:#101827;padding:12px;border-radius:10px;">
+    Bot: Xin chào! Tôi là Universal AI Agent. Bạn muốn tôi giúp gì?
+  </div>
+  <input id="chatInput" placeholder="Nhập yêu cầu của bạn...">
+  <button id="chatButton" onclick="sendChat()">GỬI TIN NHẮN</button>
+</div>
 <div class="card">
   <h3>Xin chào!</h3>
   <p>Trung tâm điều khiển AI Marketing của bạn.</p>
