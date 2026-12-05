@@ -399,7 +399,55 @@ Không bịa đặt công dụng, giá bán, chứng nhận hoặc cam kết c�
     });
   }
 });
+// AI AGENT CHAT API
+app.post("/api/chat", async (req, res) => {
+  try {
+    const { message } = req.body || {};
 
+    if (!message || typeof message !== "string" || !message.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: "Vui lòng nhập tin nhắn"
+      });
+    }
+
+    const prompt = `
+Bạn là UNIVERSAL AI AGENT, trợ lý điều hành đa nhiệm.
+
+Nhiệm vụ:
+- Trò chuyện tự nhiên bằng tiếng Việt.
+- Phân tích yêu cầu của chủ hệ thống.
+- Lập kế hoạch và chia nhỏ công việc.
+- Hỗ trợ Marketing, Sales, Content, Research, Operations và Analytics.
+- Đề xuất hành động tiếp theo.
+- Nói rõ việc nào bạn có thể thực hiện và việc nào cần tích hợp công cụ hoặc quyền truy cập.
+
+Nguyên tắc:
+- Không tự nhận đã hoàn thành hành động khi chưa thực hiện.
+- Không bịa dữ liệu.
+- Không yêu cầu mật khẩu hoặc cookie tài khoản.
+- Xin xác nhận trước hành động nhạy cảm.
+
+Yêu cầu của chủ hệ thống:
+${message}
+`;
+
+    const reply = await askAI(prompt);
+
+    res.json({
+      success: true,
+      reply
+    });
+
+  } catch (error) {
+    console.error("Agent chat error:", error.message);
+
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
 // Chạy máy chủ
 app.listen(PORT, "0.0.0.0", () => {
   console.log("Universal AI Marketing Bot running on port " + PORT);
