@@ -151,6 +151,37 @@ button{background:#16a085;color:white;border:0;padding:14px;border-radius:9px;fo
 <pre id="contentResult" class="result">Nội dung sẽ xuất hiện ở đây...</pre>
 </div>
 
+async function generateContent() {
+  const product = document.getElementById("contentProduct").value;
+  const platform = document.getElementById("contentPlatform").value;
+  const tone = document.getElementById("contentTone").value;
+  const result = document.getElementById("contentResult");
+
+  if (!product.trim()) {
+    result.textContent = "Vui lòng nhập tên sản phẩm!";
+    return;
+  }
+
+  result.textContent = "AI đang tạo nội dung...";
+
+  try {
+    const response = await fetch("/api/content", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({product, platform, tone})
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || "Có lỗi xảy ra");
+    }
+
+    result.textContent = data.content;
+  } catch (error) {
+    result.textContent = "Lỗi: " + error.message;
+  }
+}
 <script>
 async function analyze(){
  const product=document.getElementById("product").value;
