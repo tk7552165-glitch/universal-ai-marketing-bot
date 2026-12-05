@@ -306,7 +306,40 @@ async function generateContent() {
   }
 }
 </script>
+async function sendChat() {
+  const input = document.getElementById("chatInput");
+  const messages = document.getElementById("chatMessages");
+  const button = document.getElementById("chatButton");
+  const message = input.value.trim();
 
+  if (!message) return;
+
+  const previous = messages.textContent;
+  messages.textContent = previous + "\n\nBạn: " + message + "\nBot: Đang suy nghĩ...";
+  input.value = "";
+  button.disabled = true;
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ message })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || "Không nhận được phản hồi");
+    }
+
+    messages.textContent = previous + "\n\nBạn: " + message + "\nBot: " + data.reply;
+  } catch (error) {
+    messages.textContent = previous + "\n\nBạn: " + message + "\nLỗi: " + error.message;
+  } finally {
+    button.disabled = false;
+    messages.scrollTop = messages.scrollHeight;
+  }
+}
 </body>
 </html>
   `);
