@@ -1,19 +1,21 @@
 
 
+
 const express = require("express");
-const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: "2mb" }));
 
-// =====================================
-// CONFIG
-// =====================================
+// ========================================
+// 1. CONFIGURATION
+// ========================================
 
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const MODEL = "openai/gpt-oss-120b";
+const GROQ_URL =
+  "https://api.groq.com/openai/v1/chat/completions";
+
+const GROQ_MODEL = "openai/gpt-oss-120b";
 
 const SUPABASE_URL = (
   process.env.SUPABASE_URL ||
@@ -25,17 +27,9 @@ const SUPABASE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   "";
 
-const ALLOWED_TABLES = [
-  "conversations",
-  "products",
-  "drafts",
-  "leads",
-  "campaigns"
-];
-
-// =====================================
-// DASHBOARD SECURITY
-// =====================================
+// ========================================
+// 2. DASHBOARD AUTHENTICATION
+// ========================================
 
 app.use((req, res, next) => {
   if (req.path === "/health") return next();
@@ -53,65 +47,114 @@ app.use((req, res, next) => {
     "Basic " +
     Buffer.from("admin:" + password).toString("base64");
 
-  const a = Buffer.from(auth);
-  const b = Buffer.from(expected);
+  if (auth !== expected) {
+    res.setHeader(
+      "WWW-Authenticate",
+      'Basic realm="Universal AI Marketing Bot"'
+    );
 
-  if (
-    a.length === b.length &&
-    crypto.timingSafeEqual(a, b)
-  ) {
-    return next();
+    return res.status(401).send("Can dang nhap");
   }
 
-  res.setHeader(
-    "WWW-Authenticate",
-    'Basic realm="Marketing Bot"'
-  );
-
-  return res.status(401).send(
-    "Can mat khau quan tri"
-  );
+  next();
 });
 
-// =====================================
-// SUPABASE DATABASE
-// =====================================
+// ========================================
+// 3. GROQ AI ENGINE
+// ========================================
 
-async function db(
-  table,
-  method = "GET",
-  body = null,
-  query = ""
-) {
-  if (!SUPABASE_KEY) {
-    throw new Error("Thieu Supabase API key tren Render");
+async function askAI(prompt) {
+  const apiKey = process.env.GROQ_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("Thieu GROQ_API_KEY tren Render");
   }
 
-  if (!ALLOWED_TABLES.includes(table)) {
-    throw new Error("Bang Supabase khong hop le");
+  const response = await fetch(GROQ_URL, {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + apiKey,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: GROQ_MODEL,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Ban la Universal AI Marketing Bot, tro ly AI " +
+            "chuyen nghiep ve kinh doanh, marketing, ban hang, " +
+            "phan tich san pham va cham soc khach hang. " +
+            "Tra loi bang tieng Viet, ro rang, thuc te. " +
+            "Khong tu bia thong tin."
+        },
+        {
+          role: "user",
+          content: String(prompt)
+        }
+      ],
+      temperature: 0.7,
+      max_tokens: 2000
+    })
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(
+      data.error?.message || "Groq API request failed"
+    );
+  }
+
+  const answer = data.choices?.[0]?.message?.content;
+
+  if (!answer) {
+    throw new Error("AI khong tra ve noi dung");
+  }
+
+  return answer;
+}
+
+// ========================================
+// 4. SUPABASE DATABASE
+// ========================================
+
+async function db(table, method = "GET", body = null, query = "") {
+  if (!SUPABASE_KEY) {
+    throw new Error("Chua cau hinh Supabase API key");
+  }
+
+  const allowedTables = [
+    "products",
+    "drafts",
+    "leads"
+  ];
+
+  if (!allowedTables.includes(table)) {
+    throw new Error("Bang du lieu khong hop le");
   }
 
   if (/^sb_publishable_/i.test(SUPABASE_KEY)) {
     throw new Error(
-      "Sai loai key. Backend can sb_secret_ hoac service_role"
+      "Backend can sb_secret_ hoac service_role key"
     );
   }
 
   const endpoint = new URL(
-    `/rest/v1/${table}${query}`,
+    "/rest/v1/" + table + query,
     SUPABASE_URL
   );
 
   const headers = {
-    apikey: SUPABASE_KEY,
+    "apikey": SUPABASE_KEY,
     "Content-Type": "application/json",
-    Prefer: "return=representation"
+    "Prefer": "return=representation"
   };
 
-  // Key moi sb_secret_ khong phai JWT.
-  // Chi key JWT cu moi dung Authorization Bearer.
+  // Khoa JWT cu moi dung Authorization Bearer.
+  // Khoa sb_secret_ moi chi gui qua apikey.
   if (/^eyJ/.test(SUPABASE_KEY)) {
-    headers.Authorization = `Bearer ${SUPABASE_KEY}`;
+    headers.Authorization = "Bearer " + SUPABASE_KEY;
   }
 
   const response = await fetch(endpoint, {
@@ -124,88 +167,33 @@ async function db(
 
   if (!response.ok) {
     throw new Error(
-      `Supabase ${response.status}: ${result}`
+      "Supabase " + response.status + ": " + result
     );
   }
 
   return result ? JSON.parse(result) : [];
 }
 
-// =====================================
-// GROQ AI
-// =====================================
+// ========================================
+// 5. SAVE OPTIONAL DATA
+// ========================================
 
-async function askAI(prompt) {
-  const key = process.env.GROQ_API_KEY;
-
-  if (!key) {
-    throw new Error("Thieu GROQ_API_KEY tren Render");
-  }
-
-  const response = await fetch(GROQ_URL, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      messages: [
-        {
-          role: "system",
-          content:
-            "Ban la Universal AI Marketing Bot. " +
-            "Hay ho tro kinh doanh, marketing, ban hang. " +
-            "Tra loi bang tieng Viet, ro rang, thuc te. " +
-            "Khong bia du lieu."
-        },
-        {
-          role: "user",
-          content: prompt
-        }
-      ],
-      temperature: 0.7,
-      max_tokens: 1800
-    })
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      data.error?.message || "Groq API request failed"
-    );
-  }
-
-  const reply = data.choices?.[0]?.message?.content;
-
-  if (!reply) {
-    throw new Error("Groq khong tra ve noi dung");
-  }
-
-  return reply;
-}
-
-// =====================================
-// SAVE WITHOUT BLOCKING AI
-// =====================================
-
-async function saveOptional(table, body) {
+async function saveOptional(table, data) {
   try {
-    await db(table, "POST", body);
+    await db(table, "POST", data);
     return true;
   } catch (error) {
     console.error(
-      `Khong luu duoc ${table}:`,
+      "SUPABASE SAVE ERROR:",
       error.message
     );
     return false;
   }
 }
 
-// =====================================
-// HEALTH CHECK
-// =====================================
+// ========================================
+// 6. HEALTH CHECK
+// ========================================
 
 app.get("/health", (req, res) => {
   res.json({
@@ -217,26 +205,21 @@ app.get("/health", (req, res) => {
     database: SUPABASE_KEY
       ? "key_configured"
       : "missing",
-    databaseUrl: SUPABASE_URL,
-    databaseKeyType: SUPABASE_KEY.startsWith("sb_secret_")
-      ? "secret"
-      : SUPABASE_KEY.startsWith("eyJ")
-      ? "legacy_jwt"
-      : "unknown"
+    chatDatabaseDependency: false
   });
 });
 
-// =====================================
-// HOME
-// =====================================
+// ========================================
+// 7. HOME
+// ========================================
 
 app.get("/", (req, res) => {
   res.redirect("/dashboard");
 });
 
-// =====================================
-// DASHBOARD
-// =====================================
+// ========================================
+// 8. DASHBOARD
+// ========================================
 
 app.get("/dashboard", (req, res) => {
   res.send(`<!DOCTYPE html>
@@ -245,63 +228,118 @@ app.get("/dashboard", (req, res) => {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Universal AI Marketing Bot</title>
+
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#101522;color:#f5f6fa;font-family:Arial,sans-serif}
-header{padding:20px;background:#192337;border-bottom:1px solid #34435d}
+body{
+  margin:0;
+  background:#101522;
+  color:#f5f6fa;
+  font-family:Arial,sans-serif
+}
+header{
+  padding:20px;
+  background:#192337;
+  border-bottom:1px solid #34435d
+}
 h1{font-size:21px;margin:0}
 main{max-width:900px;margin:auto;padding:16px}
-section{background:#192337;padding:16px;border-radius:13px;margin:15px 0}
+section{
+  background:#192337;
+  padding:16px;
+  border-radius:13px;
+  margin:15px 0
+}
 h2{font-size:18px;margin-top:0}
-input,textarea,select{width:100%;padding:12px;margin:7px 0 12px;border:1px solid #46536a;border-radius:8px;background:#101522;color:white;font-size:15px}
+input,textarea,select{
+  width:100%;
+  padding:12px;
+  margin:7px 0 12px;
+  border:1px solid #46536a;
+  border-radius:8px;
+  background:#101522;
+  color:white;
+  font-size:15px
+}
 textarea{min-height:95px;resize:vertical}
-button{background:#3478f6;color:white;border:0;padding:12px 17px;border-radius:8px;font-weight:bold;font-size:15px}
+button{
+  background:#3478f6;
+  color:white;
+  border:0;
+  padding:12px 17px;
+  border-radius:8px;
+  font-weight:bold;
+  font-size:15px
+}
 button:disabled{opacity:.5}
-.result{white-space:pre-wrap;background:#101522;padding:13px;border-radius:8px;margin-top:12px;overflow-wrap:anywhere}
+.result{
+  white-space:pre-wrap;
+  background:#101522;
+  padding:13px;
+  border-radius:8px;
+  margin-top:12px;
+  overflow-wrap:anywhere;
+  line-height:1.5
+}
+.item{
+  border-top:1px solid #46536a;
+  padding:12px 0;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere
+}
 .small{color:#aebbd0;font-size:13px}
-.item{border-top:1px solid #46536a;padding:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
+
 <body>
+
 <header>
 <h1>UNIVERSAL AI MARKETING BOT</h1>
-<p class="small">AI dieu hanh noi dung va du lieu kinh doanh</p>
+<p class="small">
+Tro ly AI marketing da nganh hang
+</p>
 </header>
+
 <main>
 
 <section>
 <h2>1. Chat voi AI</h2>
-<textarea id="chat" placeholder="Nhap yeu cau cho AI..."></textarea>
-<button onclick="sendChat(this)">Gui cho AI</button>
-<div id="chatResult" class="result">Cuoc tro chuyen se hien o day.</div>
+<div id="chatHistory" class="result">
+Xin chao! Toi la tro ly AI marketing cua ban.
+</div>
+<textarea id="chat" placeholder="Nhap tin nhan cho AI..."></textarea>
+<button onclick="sendChat(this)">Gui tin nhan</button>
 </section>
 
 <section>
 <h2>2. Phan tich san pham</h2>
 <input id="pname" placeholder="Ten san pham">
 <input id="industry" placeholder="Nganh hang">
-<input id="price" placeholder="Gia ban VNĐ">
-<textarea id="pdesc" placeholder="Mo ta san pham, uu diem, khach hang muc tieu..."></textarea>
+<input id="price" placeholder="Gia ban">
+<textarea id="pdesc" placeholder="Mo ta san pham, uu diem, khach hang..."></textarea>
 <button onclick="analyze(this)">Phan tich san pham</button>
 <div id="analysisResult" class="result"></div>
 </section>
 
 <section>
-<h2>3. Tao bai viet marketing</h2>
+<h2>3. Tao noi dung marketing</h2>
 <input id="contentProduct" placeholder="Ten san pham">
+
 <select id="platform">
-<option>Facebook</option>
-<option>TikTok</option>
-<option>Website</option>
+<option value="Facebook">Facebook</option>
+<option value="TikTok">TikTok</option>
+<option value="Website">Website</option>
 </select>
+
 <select id="tone">
-<option>Thuyet phuc va chuyen nghiep</option>
-<option>Gan gui, tu nhien</option>
-<option>Ngan gon, thu hut</option>
-<option>Ke chuyen</option>
+<option value="Thuyet phuc va chuyen nghiep">Chuyen nghiep</option>
+<option value="Gan gui va tu nhien">Gan gui</option>
+<option value="Ngan gon va thu hut">Ngan gon</option>
+<option value="Ke chuyen">Ke chuyen</option>
 </select>
+
 <textarea id="contentInfo" placeholder="Thong tin san pham va khach hang muc tieu..."></textarea>
-<button onclick="generateContent(this)">Tao bai viet</button>
+<button onclick="generateContent(this)">Tao noi dung</button>
 <div id="contentResult" class="result"></div>
 </section>
 
@@ -313,24 +351,25 @@ button:disabled{opacity:.5}
 
 <section>
 <h2>5. Luu khach hang tiem nang</h2>
-<input id="leadName" placeholder="Ten hoac ten hien thi">
+<input id="leadName" placeholder="Ten khach hang">
 <input id="leadIndustry" placeholder="Nganh hang">
 <input id="leadUrl" placeholder="Link bai dang cong khai">
 <textarea id="leadText" placeholder="Noi dung bai dang hoac nhu cau khach hang..."></textarea>
-<button onclick="saveLead(this)">Luu khach hang tiem nang</button>
+<button onclick="saveLead(this)">Luu khach hang</button>
 <div id="leadResult" class="result"></div>
 </section>
 
 <section>
 <h2>6. Danh sach khach hang</h2>
-<button onclick="loadLeads(this)">Tai danh sach khach hang</button>
+<button onclick="loadLeads(this)">Tai danh sach</button>
 <div id="leadList"></div>
 </section>
 
 <p class="small">
-Bai viet duoc luu o trang thai cho duyet.
-Ket noi dang bai Facebook/TikTok chua duoc kich hoat.
+Chat AI hoat dong doc lap voi Supabase.
+Dang bai Facebook/TikTok chua duoc ket noi.
 </p>
+
 </main>
 
 <script>
@@ -355,31 +394,38 @@ function showError(id, error) {
     "Loi: " + error.message;
 }
 
-async function sendChat(btn) {
+async function sendChat(button) {
   const input = document.getElementById("chat");
-  const output = document.getElementById("chatResult");
+  const history = document.getElementById("chatHistory");
+  const message = input.value.trim();
 
-  if (!input.value.trim()) return;
+  if (!message) return;
 
-  btn.disabled = true;
-  output.textContent = "AI dang xu ly...";
+  button.disabled = true;
+  history.textContent = "AI dang xu ly...";
 
   try {
     const data = await postJSON("/api/chat", {
-      message: input.value
+      message: message
     });
-    output.textContent = data.reply;
-  } catch(e) {
-    showError("chatResult", e);
+
+    history.textContent =
+      "BAN: " + message +
+      "\\n\\nAI: " + data.reply;
+
+    input.value = "";
+  } catch(error) {
+    showError("chatHistory", error);
   }
 
-  btn.disabled = false;
+  button.disabled = false;
 }
 
-async function analyze(btn) {
-  btn.disabled = true;
+async function analyze(button) {
+  button.disabled = true;
+
   const output = document.getElementById("analysisResult");
-  output.textContent = "Dang phan tich...";
+  output.textContent = "AI dang phan tich...";
 
   try {
     const data = await postJSON("/api/analyze", {
@@ -388,18 +434,20 @@ async function analyze(btn) {
       price: document.getElementById("price").value,
       description: document.getElementById("pdesc").value
     });
+
     output.textContent = data.analysis;
-  } catch(e) {
-    showError("analysisResult", e);
+  } catch(error) {
+    showError("analysisResult", error);
   }
 
-  btn.disabled = false;
+  button.disabled = false;
 }
 
-async function generateContent(btn) {
-  btn.disabled = true;
+async function generateContent(button) {
+  button.disabled = true;
+
   const output = document.getElementById("contentResult");
-  output.textContent = "AI dang viet bai...";
+  output.textContent = "AI dang viet noi dung...";
 
   try {
     const data = await postJSON("/api/content", {
@@ -408,16 +456,18 @@ async function generateContent(btn) {
       tone: document.getElementById("tone").value,
       info: document.getElementById("contentInfo").value
     });
+
     output.textContent = data.content;
-  } catch(e) {
-    showError("contentResult", e);
+  } catch(error) {
+    showError("contentResult", error);
   }
 
-  btn.disabled = false;
+  button.disabled = false;
 }
 
-async function loadDrafts(btn) {
-  btn.disabled = true;
+async function loadDrafts(button) {
+  button.disabled = true;
+
   const list = document.getElementById("draftList");
   list.textContent = "Dang tai...";
 
@@ -438,22 +488,24 @@ async function loadDrafts(btn) {
     data.forEach(item => {
       const div = document.createElement("div");
       div.className = "item";
+
       div.textContent =
-        (item.title || item.industry || "Bai viet") +
-        " | " + item.platform +
-        " | " + item.status +
-        "\\n\\n" + item.content;
+        (item.title || "Bai viet") +
+        " | " + (item.platform || "") +
+        " | " + (item.status || "") +
+        "\\n\\n" + (item.content || "");
+
       list.appendChild(div);
     });
-  } catch(e) {
-    list.textContent = "Loi: " + e.message;
+  } catch(error) {
+    list.textContent = "Loi: " + error.message;
   }
 
-  btn.disabled = false;
+  button.disabled = false;
 }
 
-async function saveLead(btn) {
-  btn.disabled = true;
+async function saveLead(button) {
+  button.disabled = true;
 
   try {
     await postJSON("/api/leads", {
@@ -464,16 +516,17 @@ async function saveLead(btn) {
     });
 
     document.getElementById("leadResult").textContent =
-      "Da luu khach hang tiem nang.";
-  } catch(e) {
-    showError("leadResult", e);
+      "Da luu khach hang.";
+  } catch(error) {
+    showError("leadResult", error);
   }
 
-  btn.disabled = false;
+  button.disabled = false;
 }
 
-async function loadLeads(btn) {
-  btn.disabled = true;
+async function loadLeads(button) {
+  button.disabled = true;
+
   const list = document.getElementById("leadList");
   list.textContent = "Dang tai...";
 
@@ -494,64 +547,66 @@ async function loadLeads(btn) {
     data.forEach(item => {
       const div = document.createElement("div");
       div.className = "item";
+
       div.textContent =
         (item.name || "Chua co ten") +
         " | " + (item.industry || "") +
         "\\n" + (item.source_text || "") +
         "\\n" + (item.source_url || "");
+
       list.appendChild(div);
     });
-  } catch(e) {
-    list.textContent = "Loi: " + e.message;
+  } catch(error) {
+    list.textContent = "Loi: " + error.message;
   }
 
-  btn.disabled = false;
+  button.disabled = false;
 }
 </script>
+
 </body>
 </html>`);
 });
 
-// =====================================
-// CHAT AI
-// =====================================
+// ========================================
+// 9. CHAT AI - NO SUPABASE
+// ========================================
 
 app.post("/api/chat", async (req, res) => {
   try {
-    const message = String(req.body.message || "").trim();
+    const message = String(
+      req.body.message || ""
+    ).trim();
 
     if (!message) {
       return res.status(400).json({
-        error: "Ban chua nhap noi dung"
+        success: false,
+        error: "Ban chua nhap tin nhan"
       });
     }
 
-    // AI tra loi truoc, khong doi Supabase
+    // Chi goi Groq.
+    // Khong goi Supabase.
     const reply = await askAI(message);
 
-    // Luu lich su neu database hoat dong
-    const saved = await saveOptional("conversations", {
-      channel: "dashboard",
-      message,
-      reply
-    });
-
     return res.json({
-      reply,
-      saved
+      success: true,
+      reply: reply
     });
 
   } catch(error) {
-    console.error("Chat error:", error.message);
+    console.error("GROQ CHAT ERROR:", error.message);
+
     return res.status(500).json({
+      success: false,
       error: error.message
     });
   }
 });
 
-// =====================================
-// ANALYZE PRODUCT
-// =====================================
+// ========================================
+// 10. PRODUCT ANALYSIS
+// ========================================
 
 app.post("/api/analyze", async (req, res) => {
   try {
@@ -568,15 +623,15 @@ app.post("/api/analyze", async (req, res) => {
       });
     }
 
-    const prompt = `Phan tich san pham:
-Ten: ${name}
-Nganh: ${industry || "Chua xac dinh"}
-Gia: ${price || "Chua co"}
-Mo ta: ${description}
-
-Hay phan tich khach hang muc tieu, loi the, diem yeu,
-dinh vi, noi dung va chien luoc marketing.
-Khong tu bia thong tin.`;
+    const prompt =
+      "Phan tich san pham sau:\n" +
+      "Ten: " + name + "\n" +
+      "Nganh: " + (industry || "Chua xac dinh") + "\n" +
+      "Gia: " + (price || "Chua co") + "\n" +
+      "Mo ta: " + description + "\n\n" +
+      "Hay phan tich khach hang muc tieu, loi the, " +
+      "diem yeu, dinh vi, y tuong marketing va cach ban hang. " +
+      "Khong tu bia thong tin.";
 
     const analysis = await askAI(prompt);
 
@@ -590,19 +645,23 @@ Khong tu bia thong tin.`;
       details: { analysis }
     });
 
-    return res.json({ analysis });
+    return res.json({
+      success: true,
+      analysis
+    });
 
   } catch(error) {
-    console.error("Analyze error:", error.message);
+    console.error("ANALYZE ERROR:", error.message);
+
     return res.status(500).json({
       error: error.message
     });
   }
 });
 
-// =====================================
-// GENERATE MARKETING CONTENT
-// =====================================
+// ========================================
+// 11. CONTENT GENERATION
+// ========================================
 
 app.post("/api/content", async (req, res) => {
   try {
@@ -619,41 +678,43 @@ app.post("/api/content", async (req, res) => {
       });
     }
 
-    const prompt = `Viet bai marketing cho san pham: ${product}.
-Nen tang: ${platform || "Facebook"}.
-Phong cach: ${tone || "Chuyen nghiep"}.
-Thong tin: ${info}.
-
-Viet tieu de thu hut, noi dung ro rang,
-loi keu goi hanh dong phu hop.
-Khong bia cong dung, gia hoac cam ket.`;
+    const prompt =
+      "Viet noi dung marketing cho san pham: " +
+      product + "\n" +
+      "Nen tang: " + (platform || "Facebook") + "\n" +
+      "Phong cach: " + (tone || "Chuyen nghiep") + "\n" +
+      "Thong tin: " + info + "\n\n" +
+      "Tao tieu de thu hut, noi dung thuyet phuc, " +
+      "loi keu goi hanh dong. Khong bia cong dung, " +
+      "gia ban hoac cam ket.";
 
     const content = await askAI(prompt);
 
     await saveOptional("drafts", {
-      industry: "Chua phan loai",
-      platform: platform || "Facebook",
       title: product,
+      platform: platform || "Facebook",
       content,
       status: "pending"
     });
 
     return res.json({
+      success: true,
       content,
       status: "pending"
     });
 
   } catch(error) {
-    console.error("Content error:", error.message);
+    console.error("CONTENT ERROR:", error.message);
+
     return res.status(500).json({
       error: error.message
     });
   }
 });
 
-// =====================================
-// GET DRAFTS
-// =====================================
+// ========================================
+// 12. GET DRAFTS
+// ========================================
 
 app.get("/api/drafts", async (req, res) => {
   try {
@@ -664,18 +725,18 @@ app.get("/api/drafts", async (req, res) => {
       "?select=*&order=created_at.desc&limit=50"
     );
 
-    res.json(data);
+    return res.json(data);
 
   } catch(error) {
-    res.status(500).json({
+    return res.status(500).json({
       error: error.message
     });
   }
 });
 
-// =====================================
-// SAVE LEAD
-// =====================================
+// ========================================
+// 13. SAVE LEAD
+// ========================================
 
 app.post("/api/leads", async (req, res) => {
   try {
@@ -688,7 +749,7 @@ app.post("/api/leads", async (req, res) => {
 
     if (!source_text) {
       return res.status(400).json({
-        error: "Can nhap noi dung bai dang hoac nhu cau"
+        error: "Can nhap noi dung khach hang"
       });
     }
 
@@ -697,25 +758,24 @@ app.post("/api/leads", async (req, res) => {
       industry: industry || null,
       source_url: source_url || null,
       source_text,
-      source_type: "manual_public_source",
       status: "new"
     });
 
-    res.json({
+    return res.json({
       success: true,
       lead: data[0] || null
     });
 
   } catch(error) {
-    res.status(500).json({
+    return res.status(500).json({
       error: error.message
     });
   }
 });
 
-// =====================================
-// GET LEADS
-// =====================================
+// ========================================
+// 14. GET LEADS
+// ========================================
 
 app.get("/api/leads", async (req, res) => {
   try {
@@ -726,18 +786,18 @@ app.get("/api/leads", async (req, res) => {
       "?select=*&order=created_at.desc&limit=100"
     );
 
-    res.json(data);
+    return res.json(data);
 
   } catch(error) {
-    res.status(500).json({
+    return res.status(500).json({
       error: error.message
     });
   }
 });
 
-// =====================================
-// START SERVER
-// =====================================
+// ========================================
+// 15. START SERVER
+// ========================================
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(
