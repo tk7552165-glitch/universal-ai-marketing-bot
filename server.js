@@ -10,7 +10,9 @@ app.use(express.json({ limit: "2mb" }));
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const MODEL = "openai/gpt-oss-120b";
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+// SUPABASE CONFIG
+const SUPABASE_URL = "https://rdoshwriaogrobqyrpgx.supabase.co";
+
 const SUPABASE_KEY =
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
   process.env.SUPABASE_SECRET_KEY ||
@@ -20,8 +22,13 @@ function requireConfig() {
   if (!process.env.GROQ_API_KEY) {
     throw new Error("Chưa cấu hình GROQ_API_KEY trên Render");
   }
-  if (!SUPABASE_URL || !SUPABASE_KEY) {
-    throw new Error("Chưa cấu hình Supabase trên Render");
+
+  if (!SUPABASE_KEY) {
+    throw new Error("Thiếu SUPABASE_SERVICE_ROLE_KEY hoặc SUPABASE_SECRET_KEY trên Render");
+  }
+
+  if (/^sb_publishable_/i.test(SUPABASE_KEY)) {
+    throw new Error("Sai loại Supabase key. Cần sb_secret_ hoặc service_role key.");
   }
 }
 
@@ -30,6 +37,7 @@ app.use((req, res, next) => {
   if (req.path === "/health") return next();
 
   const password = process.env.DASHBOARD_PASSWORD;
+
   if (!password) {
     return res.status(503).send(
       "Thiếu DASHBOARD_PASSWORD. Hãy thêm biến này trong Render."
@@ -37,7 +45,8 @@ app.use((req, res, next) => {
   }
 
   const auth = req.headers.authorization || "";
-  const expected = "Basic " + Buffer.from("admin:" + password).toString("base64");
+  const expected =
+    "Basic " + Buffer.from("admin:" + password).toString("base64");
 
   const a = Buffer.from(auth);
   const b = Buffer.from(expected);
@@ -54,19 +63,33 @@ app.use((req, res, next) => {
 async function db(table, method = "GET", body = null, query = "") {
   requireConfig();
 
-  const response = await fetch(
-    `${SUPABASE_URL}/rest/v1/${table}${query}`,
-    {
-      method,
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: "return=representation"
-      },
-      body: body ? JSON.stringify(body) : undefined
-    }
+  const allowedTables = [
+    "conversations",
+    "products",
+    "drafts",
+    "leads",
+    "campaigns"
+  ];
+
+  if (!allowedTables.includes(table)) {
+    throw new Error("Tên bảng Supabase không hợp lệ");
+  }
+
+  const endpoint = new URL(
+    `/rest/v1/${table}${query}`,
+    SUPABASE_URL
   );
+
+  const response = await fetch(endpoint, {
+    method,
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "return=representation"
+    },
+    body: body ? JSON.stringify(body) : undefined
+  });
 
   const text = await response.text();
 
@@ -119,7 +142,11 @@ app.get("/health", (req, res) => {
     status: "online",
     system: "Universal AI Marketing Bot",
     ai: process.env.GROQ_API_KEY ? "configured" : "missing",
-    database: SUPABASE_URL && SUPABASE_KEY ? "configured" : "missing"
+    database:
+      SUPABASE_URL && SUPABASE_KEY && !/^sb_publishable_/i.test(SUPABASE_KEY)
+        ? "configured"
+        : "missing",
+    databaseUrl: SUPABASE_URL
   });
 });
 
@@ -228,8 +255,13 @@ async function postJSON(url, data) {
     headers: {"Content-Type":"application/json"},
     body: JSON.stringify(data)
   });
+
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "Có lỗi xảy ra");
+
+  if (!response.ok) {
+    throw new Error(result.error || "Có lỗi xảy ra");
+  }
+
   return result;
 }
 
@@ -240,19 +272,29 @@ function showError(id, error) {
 async function sendChat(btn) {
   const input = document.getElementById("chat");
   const output = document.getElementById("chatResult");
+
   if (!input.value.trim()) return;
+
   btn.disabled = true;
   output.textContent = "AI đang xử lý...";
+
   try {
-    const data = await postJSON("/api/chat", {message: input.value});
+    const data = await postJSON("/api/chat", {
+      message: input.value
+    });
+
     output.textContent = data.reply;
-  } catch(e) { showError("chatResult", e); }
+  } catch(e) {
+    showError("chatResult", e);
+  }
+
   btn.disabled = false;
 }
 
 async function analyze(btn) {
   btn.disabled = true;
   document.getElementById("analysisResult").textContent = "Đang phân tích...";
+
   try {
     const data = await postJSON("/api/analyze", {
       name: document.getElementById("pname").value,
@@ -260,14 +302,19 @@ async function analyze(btn) {
       price: document.getElementById("price").value,
       description: document.getElementById("pdesc").value
     });
+
     document.getElementById("analysisResult").textContent = data.analysis;
-  } catch(e) { showError("analysisResult", e); }
+  } catch(e) {
+    showError("analysisResult", e);
+  }
+
   btn.disabled = false;
 }
 
 async function generateContent(btn) {
   btn.disabled = true;
   document.getElementById("contentResult").textContent = "AI đang viết bài...";
+
   try {
     const data = await postJSON("/api/content", {
       product: document.getElementById("contentProduct").value,
@@ -275,66 +322,111 @@ async function generateContent(btn) {
       tone: document.getElementById("tone").value,
       info: document.getElementById("contentInfo").value
     });
+
     document.getElementById("contentResult").textContent = data.content;
-  } catch(e) { showError("contentResult", e); }
+  } catch(e) {
+    showError("contentResult", e);
+  }
+
   btn.disabled = false;
 }
 
 async function loadDrafts(btn) {
   btn.disabled = true;
+
   const list = document.getElementById("draftList");
   list.textContent = "Đang tải...";
+
   try {
     const response = await fetch("/api/drafts");
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Không tải được");
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không tải được");
+    }
+
     list.innerHTML = "";
-    if (!data.length) list.textContent = "Chưa có bài viết.";
+
+    if (!data.length) {
+      list.textContent = "Chưa có bài viết.";
+    }
+
     data.forEach(item => {
       const div = document.createElement("div");
       div.className = "item";
-      div.textContent = (item.title || item.industry || "Bài viết") +
-        " | " + item.platform + " | " + item.status + "\\n\\n" + item.content;
+
+      div.textContent =
+        (item.title || item.industry || "Bài viết") +
+        " | " + item.platform +
+        " | " + item.status +
+        "\\n\\n" + item.content;
+
       list.appendChild(div);
     });
-  } catch(e) { list.textContent = "Lỗi: " + e.message; }
+  } catch(e) {
+    list.textContent = "Lỗi: " + e.message;
+  }
+
   btn.disabled = false;
 }
 
 async function saveLead(btn) {
   btn.disabled = true;
+
   const output = document.getElementById("leadResult");
+
   try {
-    const data = await postJSON("/api/leads", {
+    await postJSON("/api/leads", {
       name: document.getElementById("leadName").value,
       industry: document.getElementById("leadIndustry").value,
       source_url: document.getElementById("leadUrl").value,
       source_text: document.getElementById("leadText").value
     });
+
     output.textContent = "Đã lưu khách hàng tiềm năng.";
-  } catch(e) { showError("leadResult", e); }
+  } catch(e) {
+    showError("leadResult", e);
+  }
+
   btn.disabled = false;
 }
 
 async function loadLeads(btn) {
   btn.disabled = true;
+
   const list = document.getElementById("leadList");
   list.textContent = "Đang tải...";
+
   try {
     const response = await fetch("/api/leads");
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Không tải được");
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không tải được");
+    }
+
     list.innerHTML = "";
-    if (!data.length) list.textContent = "Chưa có khách hàng.";
+
+    if (!data.length) {
+      list.textContent = "Chưa có khách hàng.";
+    }
+
     data.forEach(item => {
       const div = document.createElement("div");
       div.className = "item";
-      div.textContent = (item.name || "Chưa có tên") +
-        " | " + (item.industry || "") + "\\n" +
-        (item.source_text || "") + "\\n" + (item.source_url || "");
+
+      div.textContent =
+        (item.name || "Chưa có tên") +
+        " | " + (item.industry || "") +
+        "\\n" + (item.source_text || "") +
+        "\\n" + (item.source_url || "");
+
       list.appendChild(div);
     });
-  } catch(e) { list.textContent = "Lỗi: " + e.message; }
+  } catch(e) {
+    list.textContent = "Lỗi: " + e.message;
+  }
+
   btn.disabled = false;
 }
 </script>
@@ -346,7 +438,12 @@ async function loadLeads(btn) {
 app.post("/api/chat", async (req, res) => {
   try {
     const message = String(req.body.message || "").trim();
-    if (!message) return res.status(400).json({error:"Bạn chưa nhập nội dung"});
+
+    if (!message) {
+      return res.status(400).json({
+        error: "Bạn chưa nhập nội dung"
+      });
+    }
 
     const reply = await askAI(message);
 
@@ -366,8 +463,11 @@ app.post("/api/chat", async (req, res) => {
 app.post("/api/analyze", async (req, res) => {
   try {
     const {name, industry, price, description} = req.body;
+
     if (!name || !description) {
-      return res.status(400).json({error:"Cần nhập tên và mô tả sản phẩm"});
+      return res.status(400).json({
+        error: "Cần nhập tên và mô tả sản phẩm"
+      });
     }
 
     const prompt = `Phân tích sản phẩm sau:
@@ -384,7 +484,9 @@ Hãy phân tích khách hàng mục tiêu, lợi thế, điểm yếu, định v
       name,
       industry: industry || "Khác",
       description,
-      price: price ? Number(String(price).replace(/[^0-9.]/g, "")) || null : null,
+      price: price
+        ? Number(String(price).replace(/[^0-9.]/g, "")) || null
+        : null,
       details: {analysis}
     });
 
@@ -398,8 +500,11 @@ Hãy phân tích khách hàng mục tiêu, lợi thế, điểm yếu, định v
 app.post("/api/content", async (req, res) => {
   try {
     const {product, platform, tone, info} = req.body;
+
     if (!product || !info) {
-      return res.status(400).json({error:"Cần nhập sản phẩm và thông tin"});
+      return res.status(400).json({
+        error: "Cần nhập sản phẩm và thông tin"
+      });
     }
 
     const prompt = `Viết bài marketing cho sản phẩm: ${product}.
@@ -418,7 +523,10 @@ Viết tiêu đề thu hút, nội dung rõ ràng, lời kêu gọi hành độn
       status: "pending"
     });
 
-    res.json({content, status:"pending"});
+    res.json({
+      content,
+      status: "pending"
+    });
   } catch(e) {
     res.status(500).json({error:e.message});
   }
@@ -433,6 +541,7 @@ app.get("/api/drafts", async (req, res) => {
       null,
       "?select=*&order=created_at.desc&limit=50"
     );
+
     res.json(data);
   } catch(e) {
     res.status(500).json({error:e.message});
@@ -443,8 +552,11 @@ app.get("/api/drafts", async (req, res) => {
 app.post("/api/leads", async (req, res) => {
   try {
     const {name, industry, source_url, source_text} = req.body;
+
     if (!source_text) {
-      return res.status(400).json({error:"Cần nhập nội dung bài đăng hoặc nhu cầu"});
+      return res.status(400).json({
+        error: "Cần nhập nội dung bài đăng hoặc nhu cầu"
+      });
     }
 
     const data = await db("leads", "POST", {
@@ -456,7 +568,10 @@ app.post("/api/leads", async (req, res) => {
       status: "new"
     });
 
-    res.json({success:true, lead:data[0]});
+    res.json({
+      success: true,
+      lead: data[0]
+    });
   } catch(e) {
     res.status(500).json({error:e.message});
   }
@@ -471,6 +586,7 @@ app.get("/api/leads", async (req, res) => {
       null,
       "?select=*&order=created_at.desc&limit=100"
     );
+
     res.json(data);
   } catch(e) {
     res.status(500).json({error:e.message});
@@ -479,5 +595,7 @@ app.get("/api/leads", async (req, res) => {
 
 // KHỞI ĐỘNG SERVER
 app.listen(PORT, "0.0.0.0", () => {
-  console.log("Universal AI Marketing Bot is running on port " + PORT);
+  console.log(
+    "Universal AI Marketing Bot is running on port " + PORT
+  );
 });
